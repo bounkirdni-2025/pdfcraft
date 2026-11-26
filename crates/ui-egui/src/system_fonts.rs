@@ -22,6 +22,8 @@ const MAX_BYTES: u64 = 32 << 20;
 const MAX_HAN_BYTES: u64 = 96 << 20;
 /// Faces tried in a collection (`.ttc`).
 const MAX_FACES: u32 = 16;
+/// Lao letter ko: the face must have it to cover Lao.
+const LAO_PROBE: char = '\u{0E81}';
 /// Arabic letter alef: the face must have it to be worth loading for Arabic script.
 const PROBE: char = '\u{0627}';
 /// Devanagari letter ka: the face must have it to cover Hindi.
@@ -101,6 +103,13 @@ pub fn sinhala_fallback() -> Option<Arc<FontData>> {
 pub fn tamil_fallback() -> Option<Arc<FontData>> {
     static CACHE: OnceLock<Option<Arc<FontData>>> = OnceLock::new();
     CACHE.get_or_init(|| script_fallback(&tamil_candidates(), TAMIL_PROBE)).clone()
+}
+
+/// The installed fallback face for Lao, read once. `None` when it is turned off
+/// or no candidate is installed; the interface then draws what the embedded faces can.
+pub fn lao_fallback() -> Option<Arc<FontData>> {
+    static CACHE: OnceLock<Option<Arc<FontData>>> = OnceLock::new();
+    CACHE.get_or_init(|| script_fallback(&lao_candidates(), LAO_PROBE)).clone()
 }
 
 fn script_fallback(candidates: &[PathBuf], probe: char) -> Option<Arc<FontData>> {
@@ -223,6 +232,46 @@ fn tamil_candidates() -> Vec<PathBuf> {
             "noto/NotoSansTamilUI-Regular.ttf",
             "lohit-tamil-fonts/Lohit-Tamil.ttf",
             "truetype/lohit-tamil/Lohit-Tamil.ttf",
+        ])
+    }
+}
+
+/// Well-known locations of Lao faces, best first.
+fn lao_candidates() -> Vec<PathBuf> {
+    if cfg!(windows) {
+        let user_fonts = std::env::var_os("LOCALAPPDATA").into_iter().flat_map(|d| {
+            let base = PathBuf::from(d).join("Microsoft").join("Windows").join("Fonts");
+            [base.join("NotoSansLao-Regular.ttf"), base.join("NotoSansLaoUI-Regular.ttf"), base.join("NotoSansLao[wdth,wght].ttf")]
+        });
+        let win = windows_fonts();
+        let sys_fonts = [
+            win.join("NotoSansLao-Regular.ttf"),
+            win.join("NotoSansLaoUI-Regular.ttf"),
+            win.join("NotoSansLao[wdth,wght].ttf"),
+            win.join("LaoUI.ttf"),
+            win.join("LeelawUI.ttf"),
+            win.join("leelawad.ttf"),
+        ];
+        user_fonts.chain(sys_fonts).collect()
+    } else if cfg!(target_os = "macos") {
+        [
+            "/Library/Fonts/NotoSansLao-Regular.ttf",
+            "/System/Library/Fonts/Supplemental/Lao Sangam MN.ttf",
+            "/System/Library/Fonts/Lao Sangam MN.ttf",
+            "/System/Library/Fonts/Supplemental/Lao MN.ttc",
+            "/System/Library/Fonts/Lao MN.ttc",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect()
+    } else {
+        unix_fonts(&[
+            "noto/NotoSansLao-Regular.ttf",
+            "truetype/noto/NotoSansLao-Regular.ttf",
+            "google-noto/NotoSansLao-Regular.ttf",
+            "google-noto-vf/NotoSansLao[wdth,wght].ttf",
+            "opentype/noto/NotoSansLao-Regular.ttf",
+            "truetype/phetsarath/Phetsarath_OT.ttf",
         ])
     }
 }
@@ -407,11 +456,12 @@ mod tests {
         assert!(script_fallback(&candidates, DEVANAGARI_PROBE).is_none());
         assert!(script_fallback(&candidates, SINHALA_PROBE).is_none());
         assert!(script_fallback(&candidates, TAMIL_PROBE).is_none());
+        assert!(script_fallback(&candidates, LAO_PROBE).is_none());
     }
 
     #[test]
     fn script_candidates_are_absolute_font_files() {
-        for list in [devanagari_candidates(), telugu_candidates(), sinhala_candidates(), tamil_candidates()] {
+        for list in [devanagari_candidates(), telugu_candidates(), sinhala_candidates(), tamil_candidates(), lao_candidates()] {
             assert!(!list.is_empty());
             assert!(list.iter().all(|p| p.is_absolute() || cfg!(windows)), "{list:?}");
             assert!(list.iter().all(|p| p.extension().is_some_and(|e| e == "ttf" || e == "ttc")), "{list:?}");
